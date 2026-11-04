@@ -1,0 +1,46 @@
+# Self-hosted metasearch engine behind the bot's web_search tool. ClusterIP only:
+# the bot reaches it as http://searxng:8080, nothing is exposed publicly.
+# Top-level objects carry app=scai-bot so teardown.sh finds them; pods use app=searxng so the
+# bot Deployment's selector (app=scai-bot) does not overlap them.
+# Settings come from the searxng-settings ConfigMap (k8s/searxng-settings.yml + k8s/searxng-limiter.toml, created by deploy.sh).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: searxng
+  labels: { app: scai-bot, component: searxng }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: searxng } }
+  template:
+    metadata: { labels: { app: searxng } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: searxng
+          image: docker.io/searxng/searxng:latest
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: SEARXNG_BASE_URL, value: http://searxng:8080/ }
+            - name: SEARXNG_SECRET
+              valueFrom: { secretKeyRef: { name: searxng-secret, key: SEARXNG_SECRET } }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          readinessProbe:
+            periodSeconds: 10
+            httpGet: { path: /healthz, port: 8080, httpHeaders: [{ name: X-Real-IP, value: 127.0.0.1 }] }
+          volumeMounts:
+            - { name: settings, mountPath: /etc/searxng/settings.yml, subPath: settings.yml, readOnly: true }
+            - { name: settings, mountPath: /etc/searxng/limiter.toml, subPath: limiter.toml, readOnly: true }
+      volumes:
+        - { name: settings, configMap: { name: searxng-settings } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: searxng
+  labels: { app: scai-bot, component: searxng }
+spec:
+  selector: { app: searxng }
+  ports: [{ port: 8080, targetPort: 8080 }]

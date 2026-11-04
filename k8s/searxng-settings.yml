@@ -1,0 +1,143 @@
+# SearXNG settings for the scai-bot web_search tool. Everything not listed here
+# comes from the image defaults (use_default_settings). Also usable locally:
+#   docker run -d -p 8080:8080 -v $PWD/k8s/searxng-settings.yml:/etc/searxng/settings.yml \
+#     -v $PWD/k8s/searxng-limiter.toml:/etc/searxng/limiter.toml searxng/searxng
+#
+# Resilience model: no limiter on incoming requests (bot users are never throttled).
+# Robustness comes from the outgoing side: many independent engines answer every
+# query in parallel, and an engine that blocks us (CAPTCHA / 429 / 403) is suspended
+# automatically for a short time while the others keep serving results.
+#
+# Engine set probed per engine from the cluster's egress IP on 2026-10-24. Kept: engines that
+# returned results. Google and DuckDuckGo deny/CAPTCHA datacenter IPs but are kept:
+# the short suspension lets them contribute whenever they do answer. Dropped as
+# unusable from here: startpage, mojeek (proof-of-work CAPTCHA, inactive upstream),
+# qwant (timeouts), searchmysite (denied), tusksearch, wolframalpha, encyclosearch
+# (4s), bing news (parse error), google news (denied), openairepublications (timeout).
+# NOTE: an engine with `network: X` needs X in keep_only too (e.g. google scholar -> google).
+use_default_settings:
+  engines:
+    keep_only:
+      # general
+      - google
+      - bing
+      - brave
+      - duckduckgo
+      - yahoo
+      - yep
+      - yandex
+      - privacywall
+      - fireball
+      - wikipedia
+      - wikidata
+      # news
+      - brave.news
+      - duckduckgo news
+      - wikinews
+      # science
+      - arxiv
+      - crossref
+      - semantic scholar
+      - pubmed
+      - openalex
+      - google scholar
+      # it
+      - stackoverflow
+      - github
+      - pypi
+      - mdn
+      - docker hub
+
+general:
+  instance_name: scai-bot search
+  enable_metrics: true # /stats and /stats/errors show per-engine error rates
+
+server:
+  secret_key: "set-via-SEARXNG_SECRET-env" # overridden by the SEARXNG_SECRET env var
+  limiter: false # internal-only service; limiting would throttle bot users, not Google
+  public_instance: false
+  image_proxy: false
+
+search:
+  formats: [html, json] # json is off by default; the bot needs it
+  safe_search: 1
+  default_lang: auto
+  autocomplete: ""
+  # How long an engine sits out after it blocks us (seconds). Defaults are 1-15 days,
+  # which would drop Google for good after a single CAPTCHA. Short sit-outs let it
+  # recover while the other engines carry the load.
+  suspended_times:
+    SearxEngineAccessDenied: 900
+    SearxEngineCaptcha: 1800
+    SearxEngineTooManyRequests: 600
+    cf_SearxEngineCaptcha: 3600
+    cf_SearxEngineAccessDenied: 1800
+    recaptcha_SearxEngineCaptcha: 3600
+
+outgoing:
+  request_timeout: 4.0 # per engine; slow engines are dropped, fast ones still answer
+  max_request_timeout: 6.0
+  retries: 1
+  pool_connections: 100
+  pool_maxsize: 20
+  enable_http2: true
+  # ponytail: add `proxies:` here (rotating HTTP/SOCKS) if Google blocks become chronic.
+
+engines:
+  # Every engine gets an explicit disabled: false; several ship disabled by default.
+  # Independent indexes get a weight bump so results don't depend on Google.
+  - name: google
+    disabled: false
+    timeout: 4.0
+  - name: bing
+    disabled: false
+    weight: 1.1
+  - name: brave
+    disabled: false
+    weight: 1.2 # own index, most reliable from here
+  - name: duckduckgo
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: yep
+    disabled: false
+    weight: 1.1 # own index
+  - name: yandex
+    disabled: false
+    weight: 0.8 # own index, weaker for EU queries
+  - name: privacywall
+    disabled: false
+  - name: fireball
+    disabled: false # German index
+  - name: wikipedia
+    disabled: false
+  - name: wikidata
+    disabled: false
+  - name: brave.news
+    disabled: false
+  - name: duckduckgo news
+    disabled: false
+  - name: wikinews
+    disabled: false
+  - name: arxiv
+    disabled: false
+  - name: crossref
+    disabled: false
+  - name: semantic scholar
+    disabled: false
+  - name: pubmed
+    disabled: false
+  - name: openalex
+    disabled: false
+  - name: google scholar
+    disabled: false
+  - name: stackoverflow
+    disabled: false
+  - name: github
+    disabled: false
+  - name: pypi
+    disabled: false
+  - name: mdn
+    disabled: false
+  - name: docker hub
+    disabled: false

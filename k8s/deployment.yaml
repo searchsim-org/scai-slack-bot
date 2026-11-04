@@ -1,0 +1,46 @@
+# scai-bot Deployment. Socket Mode: no Service/Ingress needed.
+# ponytail: runs from python:3.12-slim + pip install at start (~30s); build an image if restarts get annoying.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scai-bot
+  labels: { app: scai-bot }
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # two Socket Mode replicas would both answer every message
+  selector: { matchLabels: { app: scai-bot } }
+  template:
+    metadata: { labels: { app: scai-bot } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      containers:
+        - name: bot
+          image: python:3.12-slim
+          workingDir: /work
+          command: [sh, -c]
+          args:
+            - |
+              set -e
+              tar xzf /src/src.tgz -C /work
+              pip install -q --disable-pip-version-check --target=/work/vendor /work
+              exec python app.py
+          env:
+            - { name: HOME, value: /tmp }
+            - { name: PYTHONPATH, value: /work/vendor }
+            - { name: PYTHONUNBUFFERED, value: "1" }
+            - { name: POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } } # X-Real-IP for SearXNG
+          envFrom:
+            - secretRef: { name: scai-bot-env } # LLM_* and SLACK_* from .env
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: src, mountPath: /src, readOnly: true }
+            - { name: work, mountPath: /work }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: src, configMap: { name: scai-bot-src } }
+        - { name: work, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }

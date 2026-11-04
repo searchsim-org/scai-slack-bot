@@ -1,0 +1,6 @@
+# Bot-detection config for SearXNG (limiter itself stays off in settings.yml).
+# Callers from the pod network are trusted, so the X-Real-IP header the bot sends
+# is accepted as the client address. This silences the per-process
+# "X-Forwarded-For nor X-Real-IP header is set" / "missing limiter.toml" log lines.
+[botdetection]
+trusted_proxies = ['127.0.0.0/8', '::1', '10.0.0.0/8']
