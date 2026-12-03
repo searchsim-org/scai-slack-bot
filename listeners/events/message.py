@@ -5,7 +5,7 @@ from slack_sdk import WebClient
 
 from agent import AgentDeps, run_agent
 from listeners.views.feedback_builder import build_feedback_blocks
-from thread_context import conversation_store
+from thread_context import conversation_store, load_history
 
 
 def handle_message(
@@ -17,7 +17,7 @@ def handle_message(
     say_stream: SayStream,
     set_status: SetStatus,
 ):
-    """Handle messages sent to the agent via DM or in threads the bot is part of."""
+    """Handle direct messages. In channels the bot answers only when @mentioned (app_mention)."""
     # Skip message subtypes (edits, deletes, etc.) and bot messages.
     if event.get("subtype"):
         return
@@ -27,18 +27,9 @@ def handle_message(
     if f"<@{context.bot_user_id}>" in event.get("text", ""):
         return
 
-    is_dm = event.get("channel_type") == "im"
-    is_thread_reply = event.get("thread_ts") is not None
-
-    if is_dm:
-        pass
-    elif is_thread_reply:
-        # Channel thread replies are handled only if the bot is already engaged
-        history = conversation_store.get_history(context.channel_id, event["thread_ts"])
-        if history is None:
-            return
-    else:
-        # Top-level channel messages are handled by app_mentioned
+    # Channel messages without a mention are other people talking to each other.
+    # The next mention picks them up as context via load_history.
+    if event.get("channel_type") != "im":
         return
 
     try:
@@ -49,7 +40,14 @@ def handle_message(
         user_id = context.user_id
 
         # Get conversation history
-        history = conversation_store.get_history(channel_id, thread_ts)
+        history = load_history(
+            conversation_store,
+            client,
+            channel_id,
+            thread_ts,
+            event,
+            context.bot_user_id,
+        )
 
         # Set assistant thread status with loading messages
         set_status(
@@ -87,7 +85,9 @@ def handle_message(
         streamer.stop(blocks=feedback_blocks)
 
         # Store conversation history
-        conversation_store.set_history(channel_id, thread_ts, result.to_input_list())
+        conversation_store.set_history(
+            channel_id, thread_ts, result.to_input_list(), seen_ts=event["ts"]
+        )
 
     except Exception as e:
         logger.exception("Failed to handle message")

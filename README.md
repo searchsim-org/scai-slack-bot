@@ -10,10 +10,12 @@ People reach the agent in four places.
 
 - App Home shows a welcome message and whether the Slack MCP Server is connected.
 - Direct messages get a reply in a thread. Follow-ups in the same thread keep the conversation context.
-- Channel @mentions get a reply in a thread under the message.
+- Channel @mentions get a reply in a thread under the message. In a channel the agent answers only messages that @mention it.
 - The assistant panel (Add Agent in Slack) offers suggested prompts or free text.
 
 Every user turn is tagged with the author's Slack mention before it reaches the model, so the agent knows who is asking in a shared thread. A message that @mentions the bot inside a thread or DM is answered once, by the mention handler, even though Slack delivers it as two events.
+
+On a mention the agent reads what was already posted before it answers. In a thread it reads the thread. For a top-level message it reads the 20 most recent channel messages. On a later mention in the same thread it reads only the messages posted since its last reply.
 
 Two tools ship with the agent.
 
@@ -140,7 +142,7 @@ ruff format
 - `app.py` starts the Socket Mode app and registers listeners. `app_oauth.py` is the HTTP mode entry point.
 - `listeners/events/` handles `app_home_opened`, `app_mention` and `message`. `listeners/actions/feedback_buttons.py` handles the thumbs up and down on replies. `listeners/views/` builds the Block Kit views.
 - `agent/agent.py` defines the agent, its system prompt and how it runs, with or without the Slack MCP server. `agent/deps.py` is the dataclass handed to tools at run time. `agent/tools/` holds one file per tool.
-- `thread_context/store.py` is a thread-safe in-memory history store keyed by channel and thread, with a 24 hour TTL and a cap on stored conversations. A restart clears it.
+- `thread_context/store.py` is a thread-safe SQLite history store keyed by channel and thread, with a 24 hour TTL and a cap on stored conversations. It is in memory by default. Set `STORE_PATH` to a file to keep histories across restarts; `k8s/deployment.yaml` points it at a 1Gi volume. The same file holds the code that reads earlier Slack messages for context.
 - `k8s/` holds the deploy and teardown scripts, the bot and SearXNG manifests, and the SearXNG settings.
 - `apps/kai-bot/` is the Slack CLI project for the second bot.
 

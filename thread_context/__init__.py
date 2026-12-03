@@ -1,5 +1,8 @@
-from .store import ConversationStore
+import os
 
-conversation_store = ConversationStore()
+from .store import ConversationStore, fetch_slack_context, load_history
 
-__all__ = ["conversation_store"]
+# STORE_PATH=/some/file.db keeps histories across restarts; unset means in-memory only.
+conversation_store = ConversationStore(path=os.environ.get("STORE_PATH", ":memory:"))
+
+__all__ = ["conversation_store", "fetch_slack_context", "load_history"]

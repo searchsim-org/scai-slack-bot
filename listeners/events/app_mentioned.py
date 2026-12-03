@@ -6,7 +6,7 @@ from slack_sdk import WebClient
 
 from agent import AgentDeps, run_agent
 from listeners.views.feedback_builder import build_feedback_blocks
-from thread_context import conversation_store
+from thread_context import conversation_store, load_history
 
 
 def handle_app_mentioned(
@@ -48,7 +48,14 @@ def handle_app_mentioned(
         )
 
         # Get conversation history
-        history = conversation_store.get_history(channel_id, thread_ts)
+        history = load_history(
+            conversation_store,
+            client,
+            channel_id,
+            thread_ts,
+            event,
+            context.bot_user_id,
+        )
 
         # Build input for the agent
         # Tag each turn with its author so the model knows who is asking in a shared thread.
@@ -74,7 +81,9 @@ def handle_app_mentioned(
         streamer.stop(blocks=feedback_blocks)
 
         # Store conversation history
-        conversation_store.set_history(channel_id, thread_ts, result.to_input_list())
+        conversation_store.set_history(
+            channel_id, thread_ts, result.to_input_list(), seen_ts=event["ts"]
+        )
 
     except Exception as e:
         logger.exception("Failed to handle app mention")
